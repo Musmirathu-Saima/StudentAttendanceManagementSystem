@@ -92,23 +92,53 @@ export const IDCardScanner = ({ faceData, onComplete, onBack }) => {
     }, 'image/jpeg');
   };
 
-  const recordAttendance = async (faceData, idData) => {
-    try {
-      const attendanceData = {
-        student_name: faceData?.name || 'Unknown',
-        face_confidence: faceData?.confidence,
-        id_card_text: idData?.ocr_text,
-        id_card_name: idData?.parsed_info?.name,
-        id_card_number: idData?.parsed_info?.id_number,
-        verified: !!(faceData?.success && idData?.success),
-      };
+  // const recordAttendance = async (faceData, idData) => {
+  //   try {
+  //     const attendanceData = {
+  //       student_name: faceData?.name || 'Unknown',
+  //       face_confidence: faceData?.confidence,
+  //       id_card_text: idData?.ocr_text,
+  //       id_card_name: idData?.parsed_info?.name,
+  //       id_card_number: idData?.parsed_info?.id_number,
+  //       verified: !!(faceData?.success && idData?.success),
+  //     };
 
-      await axios.post(`${API}/attendance/record`, attendanceData);
-    } catch (error) {
-      console.error('Error recording attendance:', error);
-    }
-  };
+  //     // await axios.post(`${API}/attendance/record`, attendanceData);
+  //     await axios.post("http://127.0.0.1:5000/api/attendance/record", {
+  //     student_name: faceData?.name || "Unknown",
+  //     face_confidence: faceData?.confidence || null,
+  //     verified: true,
+  // });
 
+  //   } catch (error) {
+  //     console.error('Error recording attendance:', error);
+  //   }
+  // };
+const recordAttendance = async (faceData, idData) => {
+  try {
+    // Construct clean JSON body matching your FastAPI model
+    const attendanceData = {
+      student_name: faceData?.name || "Unknown",
+      face_confidence: faceData?.confidence ?? null,
+      verified: !!(faceData?.success && idData?.success),
+    };
+
+    // POST to FastAPI endpoint (with proper headers)
+    const response = await axios.post(
+      "http://127.0.0.1:5000/api/attendance/record",
+      attendanceData,
+      {
+        headers: {
+          "Content-Type": "application/json",
+        },
+      }
+    );
+
+    console.log("✅ Attendance recorded successfully:", response.data);
+  } catch (error) {
+    console.error("❌ Error recording attendance:", error.response?.data || error);
+  }
+};
   return (
     <div
       className="min-h-screen flex items-center justify-center relative overflow-hidden"

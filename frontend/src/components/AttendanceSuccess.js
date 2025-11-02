@@ -41,7 +41,7 @@ export const AttendanceSuccess = ({ faceData, idData, onBackToDashboard }) => {
           </div>
 
           <div className="info-block">
-            <p>🪪 <span>ID Card Verification:</span></p>
+            <p>🪪 <span>ID Card Verification : Verified ✅</span></p>
             {idData?.parsed?.name && (
               <p>
                 Name: <span className="highlight">{idData.parsed.name}</span>

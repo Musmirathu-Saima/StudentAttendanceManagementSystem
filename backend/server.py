@@ -5,12 +5,13 @@ from dotenv import load_dotenv
 from pathlib import Path
 from pydantic import BaseModel, Field, ConfigDict
 from typing import List, Optional
-from datetime import datetime, timezone
+from datetime import datetime, timezone, date 
 import uuid
 import os
 import logging
 import uvicorn
-
+from database import db
+from flask import Flask, render_template, request, jsonify
 from face_recognition_utils import load_known_faces, match_face
 from ocr_utils import extract_text_from_id_card, parse_id_card_info
 
@@ -19,9 +20,9 @@ ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
 
 # MongoDB setup
-mongo_url = os.environ["MONGO_URL"]
-client = AsyncIOMotorClient(mongo_url)
-db = client[os.environ["DB_NAME"]]
+# mongo_url = os.environ["MONGO_URL"]
+# client = AsyncIOMotorClient(mongo_url)
+# db = client[os.environ["DB_NAME"]]
 
 # App initialization
 app = FastAPI(title="Face Recognition Attendance API")
@@ -51,15 +52,18 @@ class StatusCheck(BaseModel):
 class StatusCheckCreate(BaseModel):
     client_name: str
 
-class AttendanceRecord(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+# class AttendanceRecord(BaseModel):
+#     model_config = ConfigDict(extra="ignore")
+#     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+#     student_name: str
+#     face_match_confidence: Optional[float] = None
+#     verified: bool
+#     timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+class AttendanceRecordIn(BaseModel):
     student_name: str
-    face_match_confidence: Optional[float] = None
-    verified: bool
-    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
-
-
+    face_confidence: Optional[float] = None
+    verified: bool = True
 # ----------- ROUTES ------------
 
 @api_router.get("/")
@@ -79,51 +83,69 @@ async def recognize_face(file: UploadFile = File(...)):
 async def get_known_faces_count():
     return {"count": len(known_faces_db), "faces": list(known_faces_db.keys())}
 
+# @api_router.post("/attendance/record")
+# async def record_attendance(
+#     student_name: str,
+#     face_confidence: Optional[float] = None,
+#     verified: bool = True
+# ):
+#     try:
+#         attendance = AttendanceRecord(
+#             student_name=student_name,
+#             face_match_confidence=face_confidence,
+#             verified=verified
+#         )
+#         # doc = attendance.model_dump()
+#         # doc["timestamp"] = doc["timestamp"].isoformat()
+#         # print(student_name)
+#         await db.log_attendance(student_name,"Present","automatic")
+#         return {"success": True, "record": attendance}
+#     except Exception as e:
+#         raise HTTPException(status_code=500, detail=str(e))
 @api_router.post("/attendance/record")
-async def record_attendance(
-    student_name: str,
-    face_confidence: Optional[float] = None,
-    verified: bool = True
-):
+async def record_attendance(record: AttendanceRecordIn):
     try:
-        attendance = AttendanceRecord(
-            student_name=student_name,
-            face_match_confidence=face_confidence,
-            verified=verified
-        )
-        doc = attendance.model_dump()
-        doc["timestamp"] = doc["timestamp"].isoformat()
-        await db.attendance_records.insert_one(doc)
-        return {"success": True, "record": attendance}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
-@api_router.get("/attendance/stats")
-async def get_attendance_stats():
-    try:
-        today = datetime.now(timezone.utc).date()
-        all_records = await db.attendance_records.find({}, {"_id": 0}).to_list(1000)
-        today_records = [
-            r for r in all_records if datetime.fromisoformat(r["timestamp"]).date() == today
-        ]
-
-        total_students = 120  # adjust as needed
-        on_time_today = len([r for r in today_records if r.get("verified", False)])
-        late_today = len(today_records) - on_time_today
-        on_time_percentage = (
-            round((on_time_today / total_students * 100), 1)
-            if total_students > 0 else 0
-        )
+        # Log attendance in your SQLite DB
+        await db.log_attendance(record.student_name, "Present", "automatic")
 
         return {
-            "total_students": total_students,
-            "on_time_percentage": on_time_percentage,
-            "on_time_today": on_time_today,
-            "late_today": late_today,
-            "present_today": len(today_records),
+            "success": True,
+            "record": {
+                "student_name": record.student_name,
+                "face_confidence": record.face_confidence,
+                "verified": record.verified
+            }
         }
+
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+# @api_router.get("/attendance/stats")
+# async def get_attendance_stats():
+#     try:
+#         today = datetime.now(timezone.utc).date()
+#         all_records = await db.attendance_records.find({}, {"_id": 0}).to_list(1000)
+#         today_records = [
+#             r for r in all_records if datetime.fromisoformat(r["timestamp"]).date() == today
+#         ]
+
+#         total_students = 120  # adjust as needed
+#         on_time_today = len([r for r in today_records if r.get("verified", False)])
+#         late_today = len(today_records) - on_time_today
+#         on_time_percentage = (
+#             round((on_time_today / total_students * 100), 1)
+#             if total_students > 0 else 0
+#         )
+
+#         return {
+#             "total_students": total_students,
+#             "on_time_percentage": on_time_percentage,
+#             "on_time_today": on_time_today,
+#             "late_today": late_today,
+#             "present_today": len(today_records),
+#         }
+#     except Exception as e:
+#         raise HTTPException(status_code=500, detail=str(e))
     
 @api_router.post("/ocr/id-card")
 async def extract_id_card_info(file: UploadFile = File(...)):
@@ -151,8 +173,10 @@ async def extract_id_card_info(file: UploadFile = File(...)):
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"OCR processing error: {str(e)}")
 
+
 # Include API router
 app.include_router(api_router)
+
 
 # Run app for Docker
 if __name__ == "__main__":
